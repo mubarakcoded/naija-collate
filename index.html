@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NaijaCollate · Decentralised Election Results</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --ng: #008751;       /* Nigeria green */
+      --ng-l: #00a86b;
+      --bg: #080f08;
+      --surface: #0f1a0f;
+      --surface2: #162016;
+      --border: #1e321e;
+    }
+    * { box-sizing: border-box; }
+    body { background: var(--bg); color: #e2f0e2; font-family: system-ui, -apple-system, sans-serif; }
+
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #00875155; border-radius: 4px; }
+
+    /* ── tabs ── */
+    .tab-btn { transition: all .2s; border-bottom: 2px solid transparent; }
+    .tab-btn.active { color: var(--ng-l); border-bottom-color: var(--ng-l); }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* ── party progress bars ── */
+    .bar-track { background: #1e321e; border-radius: 4px; overflow: hidden; height: 10px; }
+    .bar-fill  { height: 100%; border-radius: 4px; transition: width 1s ease; }
+
+    /* ── card ── */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
+    .card2 { background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; }
+
+    /* ── pulse dot ── */
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+    .pulse { animation: pulse 1.5s infinite; }
+
+    /* ── shimmer ── */
+    @keyframes shimmer { 0%{background-position:-400px 0} 100%{background-position:400px 0} }
+    .shimmer {
+      background: linear-gradient(90deg,#162016 25%,#1e321e 50%,#162016 75%);
+      background-size: 800px 100%;
+      animation: shimmer 1.8s infinite linear;
+      border-radius: 6px;
+    }
+
+    /* ── form ── */
+    input, select, textarea {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: #e2f0e2;
+      border-radius: 8px;
+      padding: 8px 12px;
+      width: 100%;
+      font-size: 14px;
+      outline: none;
+      transition: border-color .2s;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--ng); }
+    input::placeholder { color: #4a6b4a; }
+    select option { background: #0f1a0f; }
+    label { font-size: 12px; color: #6b9b6b; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; display: block; margin-bottom: 4px; }
+
+    /* ── button ── */
+    .btn-green {
+      background: var(--ng);
+      color: white;
+      font-weight: 700;
+      border-radius: 10px;
+      padding: 10px 20px;
+      cursor: pointer;
+      transition: background .2s, transform .1s;
+      border: none;
+      font-size: 14px;
+    }
+    .btn-green:hover { background: var(--ng-l); }
+    .btn-green:active { transform: scale(.98); }
+    .btn-green:disabled { background: #1e421e; color: #4a6b4a; cursor: not-allowed; }
+
+    .btn-outline {
+      background: transparent;
+      color: var(--ng-l);
+      border: 1px solid var(--ng);
+      font-weight: 600;
+      border-radius: 10px;
+      padding: 8px 16px;
+      cursor: pointer;
+      transition: all .2s;
+      font-size: 13px;
+    }
+    .btn-outline:hover { background: #008751 22; }
+
+    /* ── badge ── */
+    .badge { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700;
+      padding: 2px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: .06em; }
+
+    /* ── verified glow ── */
+    .verified-glow { box-shadow: 0 0 0 1px #00875155, 0 4px 24px #00875122; }
+
+    /* ── feed item ── */
+    .feed-item { animation: slideIn .3s ease; }
+    @keyframes slideIn { from{opacity:0;transform:translateY(-8px)} to{opacity:1;transform:none} }
+
+    /* ticker */
+    @keyframes ticker { from{transform:translateX(0)} to{transform:translateX(-50%)} }
+    .ticker-inner { animation: ticker 28s linear infinite; white-space: nowrap; display: inline-flex; gap: 48px; }
+    .ticker-inner:hover { animation-play-state: paused; }
+  </style>
+</head>
+
+<body class="min-h-screen">
+
+  <!-- ══════════════════ HEADER ══════════════════ -->
+  <header class="sticky top-0 z-50 border-b" style="background:#080f08ee;border-color:#1e321e;backdrop-filter:blur(12px)">
+    <div class="max-w-6xl mx-auto px-4 h-14 flex items-center gap-3">
+      <span class="text-2xl select-none">🇳🇬</span>
+      <div>
+        <h1 class="font-extrabold text-sm tracking-tight leading-none" style="color:#00a86b">NaijaCollate</h1>
+        <p class="text-[10px] text-gray-500 leading-none">Decentralised · Cryptographically Verified · Nostr</p>
+      </div>
+
+      <!-- relay status -->
+      <div class="ml-auto flex items-center gap-2">
+        <span id="dot" class="w-2 h-2 rounded-full pulse" style="background:#d97706"></span>
+        <span id="relay-status" class="text-xs text-gray-400">Connecting…</span>
+      </div>
+    </div>
+
+    <!-- live ticker -->
+    <div class="border-t overflow-hidden text-xs py-1.5 px-4" style="border-color:#1e321e;background:#0b160b">
+      <div class="ticker-inner" id="ticker">
+        <span class="text-gray-500">⚡ Awaiting live results from relay network…</span>
+      </div>
+    </div>
+  </header>
+
+
+  <!-- ══════════════════ STATS BAR ══════════════════ -->
+  <div class="border-b" style="border-color:#1e321e;background:#0b160b">
+    <div class="max-w-6xl mx-auto px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div class="text-center">
+        <div id="stat-pu" class="text-2xl font-extrabold" style="color:#00a86b">0</div>
+        <div class="text-[11px] text-gray-500 uppercase tracking-wide">PUs Reported</div>
+      </div>
+      <div class="text-center">
+        <div id="stat-votes" class="text-2xl font-extrabold" style="color:#00a86b">0</div>
+        <div class="text-[11px] text-gray-500 uppercase tracking-wide">Votes Counted</div>
+      </div>
+      <div class="text-center">
+        <div id="stat-states" class="text-2xl font-extrabold" style="color:#00a86b">0</div>
+        <div class="text-[11px] text-gray-500 uppercase tracking-wide">States Reporting</div>
+      </div>
+      <div class="text-center">
+        <div id="stat-lead" class="text-sm font-bold leading-tight" style="color:#00a86b">—</div>
+        <div class="text-[11px] text-gray-500 uppercase tracking-wide">Current Leader</div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ══════════════════ TAB NAV ══════════════════ -->
+  <div class="border-b" style="border-color:#1e321e">
+    <div class="max-w-6xl mx-auto px-4 flex gap-1">
+      <button class="tab-btn active px-4 py-3 text-sm font-semibold text-gray-300" data-tab="dashboard">📊 Live Results</button>
+      <button class="tab-btn px-4 py-3 text-sm font-semibold text-gray-500" data-tab="submit">✍️ Submit Result</button>
+      <button class="tab-btn px-4 py-3 text-sm font-semibold text-gray-500" data-tab="verify">🔍 Verify</button>
+      <button class="tab-btn px-4 py-3 text-sm font-semibold text-gray-500" data-tab="how">ℹ️ How It Works</button>
+    </div>
+  </div>
+
+  <div class="max-w-6xl mx-auto px-4 py-6">
+
+    <!-- ══════════════════ TAB: DASHBOARD ══════════════════ -->
+    <div class="tab-pane active" id="tab-dashboard">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+        <!-- LEFT: Candidate totals -->
+        <div class="lg:col-span-2 space-y-4">
+          <div class="card p-5">
+            <div class="flex items-center justify-between mb-5">
+              <h2 class="font-bold text-gray-200">Presidential Results · Running Total</h2>
+              <button onclick="loadDemoData()"
+                class="btn-outline text-xs py-1.5 px-3">Load Demo Data</button>
+            </div>
+            <div id="candidates-chart" class="space-y-5">
+              <!-- rendered by JS -->
+              <div class="shimmer h-14 rounded-xl"></div>
+              <div class="shimmer h-14 rounded-xl"></div>
+              <div class="shimmer h-14 rounded-xl"></div>
+              <div class="shimmer h-14 rounded-xl"></div>
+            </div>
+          </div>
+
+          <!-- State breakdown table -->
+          <div class="card p-5">
+            <h2 class="font-bold text-gray-200 mb-4">State Breakdown</h2>
+            <div class="overflow-x-auto">
+              <table class="w-full text-sm" id="state-table">
+                <thead>
+                  <tr class="text-left text-xs uppercase tracking-wide" style="color:#6b9b6b">
+                    <th class="pb-3 pr-4">State</th>
+                    <th class="pb-3 pr-4">PUs</th>
+                    <th class="pb-3 pr-4">Leading</th>
+                    <th class="pb-3">Total Votes</th>
+                  </tr>
+                </thead>
+                <tbody id="state-tbody">
+                  <tr>
+                    <td colspan="4" class="text-center py-8 text-gray-500 text-sm">
+                      No results yet. Be the first to submit or load demo data.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: Live feed -->
+        <div class="space-y-4">
+          <div class="card p-4">
+            <h2 class="font-bold text-gray-200 mb-3 text-sm">⚡ Live Feed</h2>
+            <div id="live-feed" class="space-y-2 max-h-[520px] overflow-y-auto pr-1">
+              <p class="text-xs text-gray-500 text-center py-6">Listening for submissions…</p>
+            </div>
+          </div>
+
+          <!-- About box -->
+          <div class="card2 p-4 text-xs text-gray-400 space-y-2">
+            <p class="font-bold text-gray-300 text-sm">🔐 How trust works</p>
+            <p>Every result is <span style="color:#00a86b">cryptographically signed</span> with the agent's Nostr keypair. The signature is verifiable by anyone, forever.</p>
+            <p>There is <span style="color:#00a86b">no server to hack</span> — results live on a distributed relay network. Even if one relay goes down, the data survives.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+
+    <!-- ══════════════════ TAB: SUBMIT ══════════════════ -->
+    <div class="tab-pane" id="tab-submit">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+        <!-- Key management panel -->
+        <div class="space-y-4">
+          <div class="card p-5">
+            <h2 class="font-bold text-gray-200 mb-1">Your Identity</h2>
+            <p class="text-xs text-gray-500 mb-4">Results you submit are signed with your Nostr key, making them permanently attributable to you.</p>
+
+            <!-- NIP-07 option -->
+            <button onclick="connectExtension()" id="btn-ext"
+              class="btn-green w-full mb-3">
+              🔌 Connect Nostr Extension
+            </button>
+
+            <div class="text-center text-xs text-gray-500 mb-3">— or —</div>
+
+            <!-- Generate key -->
+            <button onclick="generateKey()" id="btn-gen" class="btn-outline w-full text-sm">
+              🔑 Generate New Key
+            </button>
+
+            <!-- Key display -->
+            <div id="key-display" class="hidden mt-4 space-y-3">
+              <div>
+                <label>Your Public Key (npub)</label>
+                <div id="npub-display" class="card2 p-3 text-xs break-all font-mono" style="color:#00a86b"></div>
+              </div>
+              <div id="nsec-warn" class="hidden">
+                <label>Private Key (nsec) — keep secret!</label>
+                <div id="nsec-display" class="card2 p-3 text-xs break-all font-mono text-yellow-400"></div>
+                <p class="text-[10px] text-yellow-500 mt-1">⚠️ This is stored in your browser. Never share it.</p>
+              </div>
+              <div class="badge w-fit" style="background:#00875122;color:#00a86b;border:1px solid #008751">
+                ✓ Ready to sign &amp; submit
+              </div>
+            </div>
+          </div>
+
+          <!-- Election info -->
+          <div class="card2 p-4 text-xs space-y-1 text-gray-400">
+            <p class="font-bold text-gray-300">📋 Election Config</p>
+            <p>Election: <span class="text-gray-200">2023 Presidential</span></p>
+            <p>Relays: <span class="text-gray-200">4 active</span></p>
+            <p>Event Kind: <span class="font-mono" style="color:#00a86b">30078</span></p>
+            <p>Tag: <span class="font-mono" style="color:#00a86b">#naija-collation-2023</span></p>
+          </div>
+        </div>
+
+        <!-- Submission form -->
+        <div class="lg:col-span-2">
+          <div class="card p-6">
+            <h2 class="font-bold text-gray-200 mb-5">Submit Polling Unit Result</h2>
+
+            <form id="result-form" onsubmit="submitResult(event)" class="space-y-5">
+
+              <!-- Location -->
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label>State *</label>
+                  <select id="f-state" required>
+                    <option value="">Select state…</option>
+                  </select>
+                </div>
+                <div>
+                  <label>LGA *</label>
+                  <input id="f-lga" placeholder="e.g. Ikeja" required />
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label>Ward *</label>
+                  <input id="f-ward" placeholder="e.g. Aguda" required />
+                </div>
+                <div>
+                  <label>Polling Unit Code *</label>
+                  <input id="f-pu-code" placeholder="e.g. 24/01/08/001" required />
+                </div>
+              </div>
+
+              <div>
+                <label>Polling Unit Name *</label>
+                <input id="f-pu-name" placeholder="e.g. Aguda Primary School I" required />
+              </div>
+
+              <!-- Voter counts -->
+              <div class="grid grid-cols-3 gap-4">
+                <div>
+                  <label>Registered Voters</label>
+                  <input id="f-registered" type="number" min="0" placeholder="0" />
+                </div>
+                <div>
+                  <label>Accredited Voters</label>
+                  <input id="f-accredited" type="number" min="0" placeholder="0" />
+                </div>
+                <div>
+                  <label>Rejected Votes</label>
+                  <input id="f-rejected" type="number" min="0" value="0" />
+                </div>
+              </div>
+
+              <!-- Candidate votes -->
+              <div>
+                <label>Votes Per Candidate *</label>
+                <div id="candidate-inputs" class="space-y-2 mt-2"></div>
+              </div>
+
+              <!-- Image URL -->
+              <div>
+                <label>Result Sheet Image URL (optional)</label>
+                <input id="f-image" type="url" placeholder="https://… (upload to nostr.build or any public URL)" />
+              </div>
+
+              <!-- Agent info -->
+              <div class="grid grid-cols-2 gap-4">
+                <div>
+                  <label>Your Name (optional)</label>
+                  <input id="f-agent-name" placeholder="e.g. Emeka Okafor" />
+                </div>
+                <div>
+                  <label>Party Affiliation (optional)</label>
+                  <input id="f-agent-party" placeholder="e.g. LP" />
+                </div>
+              </div>
+
+              <!-- Attestation checkbox -->
+              <label class="flex items-start gap-3 cursor-pointer" style="text-transform:none;font-size:13px;color:#9db89d;font-weight:400;letter-spacing:0">
+                <input id="f-attest" type="checkbox" required class="mt-0.5 w-4 h-4 accent-green-600 flex-shrink-0" />
+                <span>I attest that this result accurately reflects the official INEC result sheet for this polling unit and I accept responsibility for this signed submission.</span>
+              </label>
+
+              <button type="submit" id="submit-btn" class="btn-green w-full" disabled>
+                Sign &amp; Publish to Nostr Network
+              </button>
+
+              <div id="submit-result" class="hidden"></div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+
+
+    <!-- ══════════════════ TAB: VERIFY ══════════════════ -->
+    <div class="tab-pane" id="tab-verify">
+      <div class="max-w-2xl mx-auto space-y-5">
+        <div class="card p-6">
+          <h2 class="font-bold text-gray-200 mb-1">Verify a Polling Unit Result</h2>
+          <p class="text-sm text-gray-500 mb-5">Enter a polling unit code to look up its signed result. Anyone can verify — no account needed.</p>
+
+          <div class="flex gap-3">
+            <input id="verify-input" placeholder="e.g. 24/01/08/001 or paste full event ID (hex)"
+              class="flex-1" />
+            <button onclick="verifyResult()" class="btn-green whitespace-nowrap">Look up</button>
+          </div>
+        </div>
+
+        <div id="verify-output" class="hidden"></div>
+
+        <!-- All results list -->
+        <div class="card p-5">
+          <h2 class="font-bold text-gray-200 mb-4">All Submitted Results
+            <span id="results-count" class="text-xs font-normal text-gray-500 ml-2">0 events</span>
+          </h2>
+          <div id="all-results" class="space-y-2 max-h-[480px] overflow-y-auto pr-1">
+            <p class="text-sm text-gray-500 text-center py-8">No results submitted yet.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+
+    <!-- ══════════════════ TAB: HOW IT WORKS ══════════════════ -->
+    <div class="tab-pane" id="tab-how">
+      <div class="max-w-2xl mx-auto space-y-6 text-sm text-gray-300 leading-relaxed">
+
+        <div class="card p-6 space-y-3">
+          <h2 class="text-lg font-extrabold" style="color:#00a86b">Why this exists</h2>
+          <p>In the 2023 Nigerian presidential election, INEC's IReV portal "crashed" during collation. Results were entered manually at collation centres with limited public oversight. Agents who documented discrepancies had no tamper-proof, timestamped record.</p>
+          <p>NaijaCollate gives every polling agent, observer, and party agent a tool to publish a <strong style="color:#e2f0e2">cryptographically signed, timestamped result</strong> to a censorship-resistant network — before any collation can be manipulated.</p>
+        </div>
+
+        <div class="card p-6 space-y-4">
+          <h2 class="font-bold text-gray-100">How a result is verified</h2>
+          <div class="space-y-3">
+            <div class="card2 p-4 flex gap-4">
+              <span class="text-2xl">1️⃣</span>
+              <div>
+                <p class="font-bold text-gray-200">Agent signs with their private key</p>
+                <p class="text-gray-400 text-xs mt-1">Using the Nostr protocol (NIP-01), the result data is hashed and signed with a secp256k1 private key. The resulting 64-byte signature proves the data came from that key and hasn't been modified.</p>
+              </div>
+            </div>
+            <div class="card2 p-4 flex gap-4">
+              <span class="text-2xl">2️⃣</span>
+              <div>
+                <p class="font-bold text-gray-200">Event is broadcast to relay network</p>
+                <p class="text-gray-400 text-xs mt-1">The signed event is sent to multiple independent Nostr relays simultaneously. Even if one relay is taken offline or censored, copies exist on others.</p>
+              </div>
+            </div>
+            <div class="card2 p-4 flex gap-4">
+              <span class="text-2xl">3️⃣</span>
+              <div>
+                <p class="font-bold text-gray-200">Anyone can verify</p>
+                <p class="text-gray-400 text-xs mt-1">Given the event JSON, any device can recompute the hash and verify the signature. No server required. The math doesn't lie.</p>
+              </div>
+            </div>
+            <div class="card2 p-4 flex gap-4">
+              <span class="text-2xl">4️⃣</span>
+              <div>
+                <p class="font-bold text-gray-200">Parallel collation</p>
+                <p class="text-gray-400 text-xs mt-1">This app subscribes to all election result events in real time. Anyone in the world can independently aggregate the same data and arrive at the same totals — without trusting a central server.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card p-6 space-y-3">
+          <h2 class="font-bold text-gray-100">Nostr Event Schema</h2>
+          <pre class="card2 p-4 text-xs overflow-x-auto font-mono" style="color:#9db89d">{
+  "kind": 30078,
+  "tags": [
+    ["d",           "naija-2023-presidential-Lagos-Ikeja-Aguda-24/01/08/001"],
+    ["t",           "naija-collation-2023-presidential"],
+    ["state",       "Lagos"],
+    ["lga",         "Ikeja"],
+    ["ward",        "Aguda"],
+    ["pu_code",     "24/01/08/001"],
+    ["pu_name",     "Aguda Primary School I"],
+    ["registered",  "647"],
+    ["accredited",  "412"],
+    ["valid",       "408"],
+    ["rejected",    "4"],
+    ["r", "APC",  "Bola Ahmed Tinubu",    "102"],
+    ["r", "PDP",  "Atiku Abubakar",       "68"],
+    ["r", "LP",   "Peter Obi",            "225"],
+    ["r", "NNPP", "Rabiu Musa Kwankwaso", "13"],
+    ["image",       "https://nostr.build/..."]
+  ],
+  "content": "Polling unit result — signed by accredited agent"
+}</pre>
+        </div>
+
+        <div class="card2 p-5 text-xs text-gray-400 space-y-1">
+          <p class="font-bold text-gray-300">📡 Nostr Protocol (NIP-01, NIP-78)</p>
+          <p>Events use <strong>kind:30078</strong> (parameterized replaceable application-specific data). The <code>#t</code> tag enables relay-side filtering. Each polling unit has a unique <code>d</code> tag so agents can correct a mistaken submission — the latest event wins.</p>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /max-w -->
+
+
+  <!-- ══════════════════ SCRIPT ══════════════════ -->
+  <script type="module">
+    import {
+      generateSecretKey,
+      getPublicKey,
+      finalizeEvent,
+      verifyEvent,
+      nip19,
+    } from 'https://esm.sh/nostr-tools@2'
+
+    // ── ELECTION CONFIG ──────────────────────────────────
+    const ELECTION = {
+      id:   'naija-collation-2023-presidential',
+      name: '2023 Presidential Election',
+      year: 2023,
+      candidates: [
+        { code:'APC',  name:'Bola Ahmed Tinubu',    party:'APC',  color:'#16a34a' },
+        { code:'PDP',  name:'Atiku Abubakar',       party:'PDP',  color:'#dc2626' },
+        { code:'LP',   name:'Peter Obi',            party:'LP',   color:'#7c3aed' },
+        { code:'NNPP', name:'Rabiu Musa Kwankwaso', party:'NNPP', color:'#d97706' },
+      ]
+    }
+
+    const STATES = [
+      'Abia','Adamawa','Akwa Ibom','Anambra','Bauchi','Bayelsa','Benue','Borno',
+      'Cross River','Delta','Ebonyi','Edo','Ekiti','Enugu','FCT','Gombe','Imo',
+      'Jigawa','Kaduna','Kano','Katsina','Kebbi','Kogi','Kwara','Lagos','Nasarawa',
+      'Niger','Ogun','Ondo','Osun','Oyo','Plateau','Rivers','Sokoto','Taraba',
+      'Yobe','Zamfara'
+    ]
+
+    const RELAYS = [
+      'wss://relay.damus.io',
+      'wss://nos.lol',
+      'wss://relay.nostr.band',
+      'wss://nostr.wine',
+    ]
+
+    // ── STATE ────────────────────────────────────────────
+    const results  = new Map()   // eventId → event
+    let   userSecKey = null
+    let   userPubKey = null
+    let   usingExt   = false
+    const sockets   = []
+
+    // ── INIT ─────────────────────────────────────────────
+    populateStateDropdown()
+    buildCandidateInputs()
+    connectRelays()
+    renderCandidateChart()
+
+    // ── RELAY CONNECTION ─────────────────────────────────
+    function connectRelays() {
+      let openCount = 0
+      RELAYS.forEach(url => {
+        try {
+          const ws = new WebSocket(url)
+          sockets.push(ws)
+          ws.onopen = () => {
+            openCount++
+            setDot(openCount > 0 ? 'yellow' : 'red',
+                   `${openCount} relay${openCount>1?'s':''} connected`)
+            ws.send(JSON.stringify([
+              'REQ', 'elect',
+              { kinds:[30078], '#t':[ELECTION.id], limit:500 }
+            ]))
+          }
+          ws.onmessage = e => {
+            try { onRelay(JSON.parse(e.data)) } catch(_) {}
+          }
+          ws.onclose = ws.onerror = () => {
+            openCount = Math.max(0, openCount - 1)
+            if (openCount === 0) setDot('red','Relays disconnected')
+          }
+        } catch(_) {}
+      })
+    }
+
+    function onRelay(msg) {
+      if (!Array.isArray(msg) || msg[0] !== 'EVENT') return
+      const ev = msg[2]
+      if (!ev?.id || ev.kind !== 30078) return
+      if (results.has(ev.id)) return
+
+      // verify signature
+      try { if (!verifyEvent(ev)) return } catch(_) { return }
+
+      // check it's our election tag
+      const hasTag = ev.tags.some(([k,v]) => k === 't' && v === ELECTION.id)
+      if (!hasTag) return
+
+      results.set(ev.id, ev)
+      onNewResult(ev)
+    }
+
+    function onNewResult(ev) {
+      updateStats()
+      renderCandidateChart()
+      renderStateBrk()
+      renderFeed(ev)
+      renderAllResults()
+      setDot('green', `${results.size} result${results.size>1?'s':''} received`)
+    }
+
+    // ── AGGREGATION ──────────────────────────────────────
+    function aggregate() {
+      // totals per candidate code
+      const totals = {}
+      const byState = {}  // state → { pus, cand totals, total }
+
+      for (const ev of results.values()) {
+        const state = getTag(ev,'state') || 'Unknown'
+        if (!byState[state]) byState[state] = { pus:0, votes:{}, total:0 }
+        byState[state].pus++
+
+        ev.tags.filter(([k])=>k==='r').forEach(([,code,,votes]) => {
+          const v = parseInt(votes)||0
+          totals[code] = (totals[code]||0) + v
+          byState[state].votes[code] = (byState[state].votes[code]||0) + v
+          byState[state].total += v
+        })
+      }
+      return { totals, byState }
+    }
+
+    // ── RENDER: STATS BAR ────────────────────────────────
+    function updateStats() {
+      const { totals, byState } = aggregate()
+      const totalVotes = Object.values(totals).reduce((a,b)=>a+b,0)
+
+      document.getElementById('stat-pu').textContent    = results.size.toLocaleString()
+      document.getElementById('stat-votes').textContent = totalVotes.toLocaleString()
+      document.getElementById('stat-states').textContent= Object.keys(byState).length
+
+      // leader
+      let leader = null, leaderVotes = 0
+      for (const [code, votes] of Object.entries(totals)) {
+        if (votes > leaderVotes) {
+          leaderVotes = votes
+          leader = ELECTION.candidates.find(c=>c.code===code)
+        }
+      }
+      document.getElementById('stat-lead').textContent =
+        leader ? `${leader.name} (${leader.code})` : '—'
+    }
+
+    // ── RENDER: CANDIDATE CHART ──────────────────────────
+    function renderCandidateChart() {
+      const { totals } = aggregate()
+      const totalVotes = Object.values(totals).reduce((a,b)=>a+b,0) || 1
+      const el = document.getElementById('candidates-chart')
+
+      el.innerHTML = ELECTION.candidates.map(c => {
+        const v    = totals[c.code] || 0
+        const pct  = ((v / totalVotes) * 100).toFixed(1)
+        const w    = ((v / totalVotes) * 100).toFixed(2)
+        return `
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <div class="flex items-center gap-2">
+                <span class="w-3 h-3 rounded-full flex-shrink-0" style="background:${c.color}"></span>
+                <span class="text-sm font-semibold text-gray-200">${h(c.name)}</span>
+                <span class="badge" style="background:${c.color}22;color:${c.color};border:1px solid ${c.color}44">
+                  ${c.code}
+                </span>
+              </div>
+              <div class="text-right">
+                <span class="text-sm font-bold text-gray-100">${v.toLocaleString()}</span>
+                <span class="text-xs text-gray-500 ml-1">${pct}%</span>
+              </div>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill" style="width:${w}%;background:${c.color}"></div>
+            </div>
+          </div>`
+      }).join('')
+    }
+
+    // ── RENDER: STATE BREAKDOWN ──────────────────────────
+    function renderStateBrk() {
+      const { byState } = aggregate()
+      const tbody = document.getElementById('state-tbody')
+      const rows = Object.entries(byState)
+        .sort((a,b)=>b[1].total - a[1].total)
+
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="4" class="text-center py-8 text-gray-500 text-sm">
+          No results yet.</td></tr>`
+        return
+      }
+
+      tbody.innerHTML = rows.map(([state, data]) => {
+        // find leader
+        let leadCode='', leadV=0
+        for (const [code,v] of Object.entries(data.votes)) {
+          if (v > leadV) { leadV=v; leadCode=code }
+        }
+        const cand = ELECTION.candidates.find(c=>c.code===leadCode)
+        const color = cand?.color || '#00a86b'
+        return `
+          <tr class="border-t" style="border-color:#1e321e">
+            <td class="py-2.5 pr-4 font-medium text-gray-200">${h(state)}</td>
+            <td class="py-2.5 pr-4 text-gray-400">${data.pus}</td>
+            <td class="py-2.5 pr-4">
+              <span class="badge" style="background:${color}22;color:${color};border:1px solid ${color}44">
+                ${leadCode}
+              </span>
+            </td>
+            <td class="py-2.5 text-gray-400">${data.total.toLocaleString()}</td>
+          </tr>`
+      }).join('')
+    }
+
+    // ── RENDER: LIVE FEED ────────────────────────────────
+    function renderFeed(ev) {
+      const feed = document.getElementById('live-feed')
+      // remove placeholder
+      const ph = feed.querySelector('p')
+      if (ph) ph.remove()
+
+      const state  = getTag(ev,'state')  || '?'
+      const lga    = getTag(ev,'lga')    || '?'
+      const puCode = getTag(ev,'pu_code')|| '?'
+      const npubS  = ev.pubkey.slice(0,8)+'…'
+      const ago    = timeAgo(ev.created_at)
+      const votes  = ev.tags.filter(([k])=>k==='r')
+        .map(([,code,,v])=>`<span class="font-bold">${code}</span>: ${parseInt(v)||0}`)
+        .join(' · ')
+
+      const item = document.createElement('div')
+      item.className = 'feed-item card2 p-3 text-xs space-y-1'
+      item.innerHTML = `
+        <div class="flex items-center justify-between">
+          <span class="font-semibold text-gray-200">${h(state)} · ${h(lga)}</span>
+          <span class="text-gray-500">${ago}</span>
+        </div>
+        <div class="text-gray-400 font-mono">${h(puCode)}</div>
+        <div class="text-gray-300">${votes || 'No vote data'}</div>
+        <div class="text-gray-600 text-[10px]">by ${npubS}</div>`
+      feed.prepend(item)
+
+      // limit feed length
+      while (feed.children.length > 30) feed.removeChild(feed.lastChild)
+
+      // update ticker
+      updateTicker()
+    }
+
+    // ── RENDER: ALL RESULTS ──────────────────────────────
+    function renderAllResults() {
+      const el = document.getElementById('all-results')
+      document.getElementById('results-count').textContent = `${results.size} events`
+
+      if (!results.size) {
+        el.innerHTML = '<p class="text-sm text-gray-500 text-center py-8">No results submitted yet.</p>'
+        return
+      }
+
+      const sorted = [...results.values()].sort((a,b)=>b.created_at-a.created_at)
+      el.innerHTML = sorted.map(ev => {
+        const state  = getTag(ev,'state')  || '?'
+        const lga    = getTag(ev,'lga')    || '?'
+        const ward   = getTag(ev,'ward')   || '?'
+        const puCode = getTag(ev,'pu_code')|| '?'
+        const votes  = ev.tags.filter(([k])=>k==='r')
+          .map(([,code,,v])=>`${code}: ${parseInt(v)||0}`).join('  ·  ')
+        return `
+          <div class="card2 p-3 text-xs hover:border-green-800 cursor-pointer transition-colors"
+               onclick="lookupById('${ev.id}')">
+            <div class="flex justify-between mb-1">
+              <span class="font-semibold text-gray-200">${h(state)} / ${h(lga)} / ${h(ward)}</span>
+              <span class="text-gray-500 font-mono">${timeAgo(ev.created_at)}</span>
+            </div>
+            <div class="font-mono text-gray-400">${h(puCode)}</div>
+            <div class="text-gray-300 mt-1">${votes}</div>
+          </div>`
+      }).join('')
+    }
+
+    // ── RENDER: TICKER ───────────────────────────────────
+    function updateTicker() {
+      const { totals } = aggregate()
+      if (!results.size) return
+      const total = Object.values(totals).reduce((a,b)=>a+b,0)
+      const parts = ELECTION.candidates.map(c => {
+        const v   = totals[c.code]||0
+        const pct = total ? ((v/total)*100).toFixed(1) : '0.0'
+        return `${c.code}: ${v.toLocaleString()} (${pct}%)`
+      })
+      const text = `🇳🇬 ${ELECTION.name}  ·  ${results.size} PUs Reported  ·  ${parts.join('  ·  ')}`
+      // duplicate for seamless loop
+      document.getElementById('ticker').innerHTML =
+        `<span>${text}</span><span>${text}</span>`
+    }
+
+    // ── VERIFY ───────────────────────────────────────────
+    function verifyResult() {
+      const q = document.getElementById('verify-input').value.trim()
+      if (!q) return
+      // search by PU code or event ID
+      const found = [...results.values()].find(ev =>
+        ev.id === q ||
+        getTag(ev,'pu_code') === q ||
+        getTag(ev,'pu_code')?.toLowerCase() === q.toLowerCase()
+      )
+      showVerifyOutput(found || null, q)
+    }
+
+    window.lookupById = (id) => {
+      switchTab('verify')
+      const ev = results.get(id)
+      showVerifyOutput(ev || null, id)
+      document.getElementById('verify-input').value = id
+    }
+
+    function showVerifyOutput(ev, q) {
+      const el = document.getElementById('verify-output')
+      el.classList.remove('hidden')
+      if (!ev) {
+        el.innerHTML = `
+          <div class="card p-5 text-center space-y-2">
+            <span class="text-3xl">🔍</span>
+            <p class="text-gray-300 font-semibold">No result found for <code class="font-mono text-yellow-400">${h(q)}</code></p>
+            <p class="text-xs text-gray-500">Either no one has submitted this PU yet, or it hasn't propagated to connected relays.</p>
+          </div>`
+        return
+      }
+
+      let sigValid = false
+      try { sigValid = verifyEvent(ev) } catch(_) {}
+
+      const votes = ev.tags.filter(([k])=>k==='r').map(([,code,name,v]) => {
+        const c = ELECTION.candidates.find(x=>x.code===code)
+        return `<div class="flex justify-between py-2 border-b" style="border-color:#1e321e">
+          <span class="flex items-center gap-2">
+            <span class="w-3 h-3 rounded-full" style="background:${c?.color||'#888'}"></span>
+            <span class="text-gray-200">${h(name||code)}</span>
+            <span class="badge" style="background:${c?.color||'#888'}22;color:${c?.color||'#888'}">${code}</span>
+          </span>
+          <span class="font-bold text-gray-100">${(parseInt(v)||0).toLocaleString()}</span>
+        </div>`
+      }).join('')
+
+      const imgTag = getTag(ev,'image')
+      let npubStr = ev.pubkey
+      try { npubStr = nip19.npubEncode(ev.pubkey) } catch(_) {}
+
+      el.innerHTML = `
+        <div class="card p-6 ${sigValid?'verified-glow':''} space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-gray-100 text-base">
+              ${h(getTag(ev,'pu_name') || getTag(ev,'pu_code') || 'Polling Unit')}
+            </h3>
+            <span class="badge ${sigValid
+              ? 'bg-green-900/40 text-green-400 border border-green-700'
+              : 'bg-red-900/40 text-red-400 border border-red-700'}">
+              ${sigValid ? '✓ Signature Valid' : '✗ Invalid Signature'}
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 text-sm">
+            ${[
+              ['State', getTag(ev,'state')],
+              ['LGA', getTag(ev,'lga')],
+              ['Ward', getTag(ev,'ward')],
+              ['PU Code', getTag(ev,'pu_code')],
+              ['Registered', getTag(ev,'registered')],
+              ['Accredited', getTag(ev,'accredited')],
+              ['Rejected', getTag(ev,'rejected')],
+              ['Submitted', new Date(ev.created_at*1000).toLocaleString()],
+            ].filter(([,v])=>v).map(([k,v])=>`
+              <div class="card2 p-3">
+                <div class="text-[10px] text-gray-500 uppercase tracking-wide mb-0.5">${k}</div>
+                <div class="font-medium text-gray-200 text-xs">${h(v)}</div>
+              </div>`).join('')}
+          </div>
+
+          <div>
+            <h4 class="text-xs font-bold uppercase tracking-wide mb-2" style="color:#6b9b6b">Votes</h4>
+            ${votes || '<p class="text-gray-500 text-sm">No vote data in this event.</p>'}
+          </div>
+
+          ${imgTag ? `<div>
+            <h4 class="text-xs font-bold uppercase tracking-wide mb-2" style="color:#6b9b6b">Result Sheet</h4>
+            <img src="${h(imgTag)}" class="rounded-xl max-h-64 object-contain border" style="border-color:#1e321e" onerror="this.style.display='none'" />
+          </div>` : ''}
+
+          <div>
+            <h4 class="text-xs font-bold uppercase tracking-wide mb-2" style="color:#6b9b6b">Cryptographic Proof</h4>
+            <div class="card2 p-3 font-mono text-[10px] space-y-2 break-all">
+              <div><span class="text-gray-500">Event ID  </span><span class="text-gray-300">${ev.id}</span></div>
+              <div><span class="text-gray-500">Pubkey    </span><span style="color:#00a86b">${npubStr}</span></div>
+              <div><span class="text-gray-500">Signature </span><span class="text-gray-400">${ev.sig?.slice(0,64)}…</span></div>
+            </div>
+          </div>
+        </div>`
+    }
+
+    // ── SUBMIT FORM ──────────────────────────────────────
+    function populateStateDropdown() {
+      const sel = document.getElementById('f-state')
+      STATES.forEach(s => {
+        const o = document.createElement('option')
+        o.value = o.textContent = s
+        sel.appendChild(o)
+      })
+    }
+
+    function buildCandidateInputs() {
+      document.getElementById('candidate-inputs').innerHTML =
+        ELECTION.candidates.map(c => `
+          <div class="flex items-center gap-3">
+            <span class="w-3 h-3 rounded-full flex-shrink-0" style="background:${c.color}"></span>
+            <span class="text-sm text-gray-300 w-44 truncate">${h(c.name)}</span>
+            <span class="badge flex-shrink-0" style="background:${c.color}22;color:${c.color};border:1px solid ${c.color}44">${c.code}</span>
+            <input type="number" min="0" value="0"
+              id="cand-${c.code}" class="w-28 text-right" />
+          </div>`).join('')
+    }
+
+    window.connectExtension = async () => {
+      if (!window.nostr) {
+        alert('No Nostr extension found.\nInstall Alby or nos2x browser extension, or generate a key below.')
+        return
+      }
+      try {
+        userPubKey = await window.nostr.getPublicKey()
+        usingExt = true
+        showKeyDisplay(userPubKey, null)
+        enableSubmit()
+      } catch(e) {
+        alert('Extension denied: ' + e.message)
+      }
+    }
+
+    window.generateKey = () => {
+      const sk = generateSecretKey()
+      userSecKey = sk
+      userPubKey = getPublicKey(sk)
+      usingExt = false
+
+      // persist in localStorage
+      const nsecHex = buf2hex(sk)
+      localStorage.setItem('naija_collate_sk', nsecHex)
+
+      let nsecStr = 'nsec…'
+      try { nsecStr = nip19.nsecEncode(sk) } catch(_) {}
+
+      showKeyDisplay(userPubKey, nsecStr)
+      enableSubmit()
+    }
+
+    // restore key from localStorage on load
+    ;(function restoreKey() {
+      const stored = localStorage.getItem('naija_collate_sk')
+      if (!stored) return
+      try {
+        const sk = hex2buf(stored)
+        userSecKey = sk
+        userPubKey = getPublicKey(sk)
+        usingExt = false
+        let nsecStr = 'nsec…'
+        try { nsecStr = nip19.nsecEncode(sk) } catch(_) {}
+        showKeyDisplay(userPubKey, null) // don't auto-show nsec on restore
+        enableSubmit()
+      } catch(_) {}
+    })()
+
+    function showKeyDisplay(pubkey, nsec) {
+      let npubStr = pubkey
+      try { npubStr = nip19.npubEncode(pubkey) } catch(_) {}
+      document.getElementById('npub-display').textContent = npubStr
+      document.getElementById('key-display').classList.remove('hidden')
+      if (nsec) {
+        document.getElementById('nsec-display').textContent = nsec
+        document.getElementById('nsec-warn').classList.remove('hidden')
+      }
+    }
+
+    function enableSubmit() {
+      document.getElementById('submit-btn').disabled = false
+      document.getElementById('f-attest').addEventListener('change', e => {
+        document.getElementById('submit-btn').disabled = !e.target.checked
+      })
+    }
+
+    window.submitResult = async (e) => {
+      e.preventDefault()
+      if (!userPubKey) { alert('Please connect or generate a key first.'); return }
+
+      const state   = document.getElementById('f-state').value
+      const lga     = document.getElementById('f-lga').value.trim()
+      const ward    = document.getElementById('f-ward').value.trim()
+      const puCode  = document.getElementById('f-pu-code').value.trim()
+      const puName  = document.getElementById('f-pu-name').value.trim()
+      const reg     = document.getElementById('f-registered').value
+      const accr    = document.getElementById('f-accredited').value
+      const rej     = document.getElementById('f-rejected').value || '0'
+      const imgUrl  = document.getElementById('f-image').value.trim()
+      const agName  = document.getElementById('f-agent-name').value.trim()
+      const agParty = document.getElementById('f-agent-party').value.trim()
+
+      const dTag = `naija-2023-presidential-${state}-${lga}-${ward}-${puCode}`
+        .replace(/\s+/g,'-').toLowerCase()
+
+      let totalValid = 0
+      const rTags = ELECTION.candidates.map(c => {
+        const v = parseInt(document.getElementById(`cand-${c.code}`).value) || 0
+        totalValid += v
+        return ['r', c.code, c.name, String(v)]
+      })
+
+      const tags = [
+        ['d',          dTag],
+        ['t',          ELECTION.id],
+        ['t',          'naija-collation'],
+        ['state',      state],
+        ['lga',        lga],
+        ['ward',       ward],
+        ['pu_code',    puCode],
+        ['pu_name',    puName],
+        ['registered', reg  || '0'],
+        ['accredited', accr || '0'],
+        ['valid',      String(totalValid)],
+        ['rejected',   rej],
+        ...rTags,
+        ...(imgUrl  ? [['image',       imgUrl]]  : []),
+        ...(agName  ? [['agent_name',  agName]]  : []),
+        ...(agParty ? [['agent_party', agParty]] : []),
+      ]
+
+      const template = {
+        kind:       30078,
+        created_at: Math.floor(Date.now() / 1000),
+        tags,
+        content:    'Polling unit result — signed by accredited agent',
+        pubkey:     userPubKey,
+      }
+
+      let signedEvent
+      try {
+        if (usingExt) {
+          signedEvent = await window.nostr.signEvent(template)
+        } else {
+          if (!userSecKey) { alert('No private key available.'); return }
+          signedEvent = finalizeEvent(template, userSecKey)
+        }
+      } catch(err) {
+        showSubmitResult('error', 'Signing failed: ' + err.message)
+        return
+      }
+
+      // broadcast to all relays
+      showSubmitResult('loading', 'Broadcasting to relay network…')
+      let sent = 0
+      sockets.forEach(ws => {
+        if (ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(JSON.stringify(['EVENT', signedEvent]))
+            sent++
+          } catch(_) {}
+        }
+      })
+
+      if (sent === 0) {
+        showSubmitResult('error', 'No relay connections open. Please refresh and try again.')
+        return
+      }
+
+      // optimistically add locally
+      results.set(signedEvent.id, signedEvent)
+      onNewResult(signedEvent)
+
+      showSubmitResult('success', `
+        Result published to ${sent} relay${sent>1?'s':''}!<br>
+        <span class="font-mono text-xs text-gray-400 break-all">Event ID: ${signedEvent.id}</span>
+      `)
+      document.getElementById('result-form').reset()
+      buildCandidateInputs()
+    }
+
+    function showSubmitResult(type, msg) {
+      const el = document.getElementById('submit-result')
+      el.classList.remove('hidden')
+      const styles = {
+        success: 'bg-green-900/30 border border-green-800 text-green-300',
+        error:   'bg-red-900/30 border border-red-800 text-red-300',
+        loading: 'bg-blue-900/30 border border-blue-800 text-blue-300',
+      }
+      el.className = `${styles[type]||styles.loading} rounded-xl p-4 text-sm mt-2`
+      el.innerHTML = msg
+    }
+
+    // ── DEMO DATA ────────────────────────────────────────
+    window.loadDemoData = () => {
+      const demoKey = generateSecretKey()
+      const states = ['Lagos','Kano','Rivers','FCT','Oyo','Anambra','Kaduna','Delta']
+      const lgas   = ['Ikeja','Nassarawa','Port Harcourt','Abuja Municipal','Ibadan','Onitsha','Kaduna North','Warri']
+      for (let i = 0; i < 40; i++) {
+        const si = i % states.length
+        const candidateVotes = ELECTION.candidates.map(c => {
+          // slight bias per state for realism
+          const base = Math.floor(Math.random()*200)+10
+          return { code:c.code, name:c.name, votes:base }
+        })
+        const tags = [
+          ['d', `demo-2023-presidential-${states[si]}-${lgas[si]}-ward${i}-PU00${i}`],
+          ['t', ELECTION.id],
+          ['t', 'naija-collation'],
+          ['state', states[si]],
+          ['lga', lgas[si]],
+          ['ward', `Ward ${i+1}`],
+          ['pu_code', `DEMO/00${si}/0${i}/001`],
+          ['pu_name', `Demo School ${i+1}`],
+          ['registered', String(300+Math.floor(Math.random()*400))],
+          ['accredited', String(200+Math.floor(Math.random()*200))],
+          ['valid',      String(candidateVotes.reduce((a,c)=>a+c.votes,0))],
+          ['rejected',   String(Math.floor(Math.random()*10))],
+          ...candidateVotes.map(cv=>['r',cv.code,cv.name,String(cv.votes)]),
+        ]
+        const ev = finalizeEvent({
+          kind:30078,
+          created_at: Math.floor(Date.now()/1000) - (40-i)*300,
+          tags,
+          content: 'Demo result — for illustration only',
+          pubkey: getPublicKey(demoKey),
+        }, demoKey)
+
+        results.set(ev.id, ev)
+        renderFeed(ev)
+      }
+      updateStats()
+      renderCandidateChart()
+      renderStateBrk()
+      renderAllResults()
+    }
+
+    // ── HELPERS ──────────────────────────────────────────
+    function getTag(ev, key) {
+      return ev.tags.find(([k])=>k===key)?.[1]
+    }
+
+    function h(s) {
+      return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
+    }
+
+    function timeAgo(ts) {
+      const s = Math.floor(Date.now()/1000 - ts)
+      if (s < 60)      return `${s}s ago`
+      if (s < 3600)    return `${Math.floor(s/60)}m ago`
+      if (s < 86400)   return `${Math.floor(s/3600)}h ago`
+      return new Date(ts*1000).toLocaleDateString('en-US',{month:'short',day:'numeric'})
+    }
+
+    function setDot(color, text) {
+      const c = {green:'#00a86b',yellow:'#d97706',red:'#dc2626'}
+      const dot = document.getElementById('dot')
+      dot.style.background = c[color]||c.yellow
+      dot.className = `w-2 h-2 rounded-full flex-shrink-0${color==='green'?'':' pulse'}`
+      document.getElementById('relay-status').textContent = text
+    }
+
+    function buf2hex(buf) {
+      return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('')
+    }
+    function hex2buf(hex) {
+      const a = new Uint8Array(hex.length/2)
+      for (let i=0;i<hex.length;i+=2) a[i/2]=parseInt(hex.slice(i,i+2),16)
+      return a
+    }
+
+    // ── TAB SWITCHING ────────────────────────────────────
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab))
+    })
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.tab === name)
+        if (b.dataset.tab !== name) b.classList.replace('text-gray-300','text-gray-500')
+        else b.classList.replace('text-gray-500','text-gray-300')
+      })
+      document.querySelectorAll('.tab-pane').forEach(p => {
+        p.classList.toggle('active', p.id === `tab-${name}`)
+      })
+    }
+    window.switchTab = switchTab
+
+    // expose verifyResult globally
+    window.verifyResult = verifyResult
+  </script>
+</body>
+</html>
